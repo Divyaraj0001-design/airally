@@ -28,6 +28,9 @@ const API = (process.env.DEMO_API || 'https://airally-api.onrender.com').replace
 const CITY = process.env.DEMO_CITY || 'Delhi';
 const QUESTION = process.env.DEMO_QUESTION || "How is Mumbai's air right now compared to Delhi?";
 const AI_TIMEOUT = 90_000;
+// Groq's free tier allows ~8k tokens/min; each AI scene uses 4-5k. Let the window refill between AI scenes (sped up by build.mjs).
+const COOLDOWN_MS = Number(process.env.DEMO_COOLDOWN_MS ?? 50_000);
+const AI_SCENES = new Set(['daily-plan', 'indoor-hacks', 'alternatives', 'impact', 'chat']);
 
 type Scene = { id: string; caption: string; start: number; end: number; fast: [number, number][] };
 const scenes: Scene[] = [];
@@ -108,6 +111,7 @@ async function scene(page: Page, id: string, caption: string, body: () => Promis
     try { await fn(); } finally { s.fast.push([a, clock()]); timings[`${id}:wait`] = (timings[`${id}:wait`] || 0) + (clock() - a); }
   };
   (page as any).__fast = fast;
+  if (AI_SCENES.has(id)) await fast(() => page.waitForTimeout(COOLDOWN_MS));
   await body();
   s.end = clock();
   await page.screenshot({ path: join(AUDIT, `${String(scenes.length).padStart(2, '0')}-${id}.png`) });
