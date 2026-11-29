@@ -20,10 +20,11 @@ AirAlly turns live air quality data into personalised, actionable guidance. Ever
 6. [Project Structure](#project-structure)
 7. [Environment Variables](#environment-variables)
 8. [Local Setup](#local-setup)
-9. [Deployment](#deployment)
-10. [API Reference](#api-reference)
-11. [Safety & Trust](#safety--trust)
-12. [Screenshots](#screenshots)
+9. [Testing](#testing)
+10. [Deployment](#deployment)
+11. [API Reference](#api-reference)
+12. [Safety & Trust](#safety--trust)
+13. [Screenshots](#screenshots)
 
 ---
 
@@ -434,6 +435,17 @@ curl "http://localhost:3001/api/geocode/search?q=Mumbai"
 ```
 
 ---
+
+## Testing
+
+Server unit tests use Node's built-in test runner (no extra dependencies):
+
+```bash
+cd server
+npm test
+```
+
+They cover the deterministic parts that the AI never touches: CPCB NAQI sub-index and category maths, US AQI categories, the best-window finder over hourly forecasts, cache-key rounding, and the output cleanup layer that strips leaked field names from model text. CI (`.github/workflows/ci.yml`) runs typecheck + tests for the server and a production build for the client on every push.
 
 ## Deployment
 

@@ -1,30 +1,40 @@
 {
   "secondsWaitingForNetworkOrAI": {
-    "dashboard:wait": 2.2870306669999962,
-    "daily-plan:wait": 5.290387583000008,
-    "indoor-hacks:wait": 3.2887478749999985,
-    "alternatives:wait": 90.006574375
+    "dashboard:wait": 5.290248251000001,
+    "daily-plan:wait": 4.787775833000012,
+    "indoor-hacks:wait": 3.785714917000007,
+    "alternatives:wait": 5.290330791999992,
+    "impact:wait": 2.7855290419999506,
+    "chat:wait": 1.2803010830000403
   },
   "scenes": [
     {
       "id": "onboarding",
-      "seconds": 16.7
+      "seconds": 18.5
     },
     {
       "id": "dashboard",
-      "seconds": 11.5
+      "seconds": 14.5
     },
     {
       "id": "daily-plan",
-      "seconds": 14.9
+      "seconds": 64.4
     },
     {
       "id": "indoor-hacks",
-      "seconds": 9.9
+      "seconds": 60.4
     },
     {
       "id": "alternatives",
-      "seconds": 91.2
+      "seconds": 61.8
+    },
+    {
+      "id": "impact",
+      "seconds": 64.5
+    },
+    {
+      "id": "chat",
+      "seconds": 66.1
     }
   ]
 }

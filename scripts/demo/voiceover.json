@@ -1,0 +1,11 @@
+{
+  "intro": "This is AirAlly, an urban air quality assistant I built for PromptWars Challenge 6.",
+  "onboarding": "You tell it your city and how you live: commute, home, who's in your family. Takes about a minute, and everything after that is personalised to you.",
+  "dashboard": "The dashboard pulls live air quality for your city, and the AI explains what the numbers mean for you in plain English, not just a raw AQI.",
+  "daily-plan": "The daily plan is generated from the real hourly forecast. It shows the best outdoor windows, when to ventilate the house, and what to do hour by hour.",
+  "indoor-hacks": "Indoor hacks are tailored to your home. It tells you what actually works, like purifier sizing, and also lists the popular myths that don't help.",
+  "alternatives": "Alternatives suggests lower-emission ways to travel and shows real places nearby, pulled from OpenStreetMap.",
+  "impact": "The impact page estimates how much your choices cut emissions and your exposure.",
+  "chat": "And you can just ask. The chat sees your live air data, and it can fetch the air in another city when you ask about one. These answers are generated live, not canned.",
+  "outro": "It's built with React, Express, and Llama 3.3 on Groq. The live link and the code are on screen. Thanks for watching."
+}
