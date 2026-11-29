@@ -8,6 +8,7 @@ import {
 } from '../lib/ai';
 import { getAirQuality, geocodeCity } from '../lib/liveData';
 import { bestWindows, hourlyFor, addDays } from '../lib/windows';
+import { cleanDeep, cleanAiText, label, altLabel, blhNote } from '../lib/humanize';
 
 const router = express.Router();
 
@@ -27,17 +28,17 @@ function slimProfile(p: any) {
   return {
     members: p?.household?.members,
     sensitivities: p?.household?.sensitivities,
-    commute: p?.lifestyle?.commute,
+    commute: label.commute(p?.lifestyle?.commute),
     commuteKm: p?.lifestyle?.commuteKm,
     wfhDays: p?.lifestyle?.wfhDays,
-    cookingFuel: p?.lifestyle?.cookingFuel,
+    cookingFuel: label.fuel(p?.lifestyle?.cookingFuel),
     hasPurifier: p?.lifestyle?.hasPurifier,
     hasAC: p?.lifestyle?.hasAC,
-    maskType: p?.lifestyle?.maskType,
-    windowType: p?.lifestyle?.windowType,
+    maskType: label.mask(p?.lifestyle?.maskType),
+    windowType: label.windows(p?.lifestyle?.windowType),
     smokersAtHome: p?.lifestyle?.smokersAtHome,
     pets: p?.lifestyle?.pets,
-    vehicle: p?.lifestyle?.vehicle,
+    vehicle: label.vehicle(p?.lifestyle?.vehicle),
     exerciseHabits: p?.lifestyle?.exerciseHabits,
     schoolKids: p?.lifestyle?.schoolKids,
     schoolPickupTime: p?.lifestyle?.schoolPickupTime,
@@ -144,11 +145,12 @@ router.post('/daily-plan', aiLimiter, async (req, res) => {
       current: {
         pm2_5: airQuality.current.pm2_5, pm10: airQuality.current.pm10, usAqi: airQuality.current.usAqi,
         indiaNAQI: airQuality.naqi?.value, indiaCategory: airQuality.naqi?.category,
+        usAqiCategory: airQuality.usCategory?.label,
       },
       weatherNow: weather?.current && {
         tempC: weather.current.temperature, humidityPct: weather.current.humidity,
         windKmh: weather.current.windSpeed, pressureHpa: weather.current.pressure,
-        boundaryLayerM_noon: blhAt(12),
+        boundaryLayerM_noon: blhAt(12), boundaryLayerNote: blhNote(blhAt(12)),
       },
       forecastPm2_5_today: Object.fromEntries(todayHours.map((h) => [h, todayPm[h]])),
       forecastPm2_5_tomorrow: Object.fromEntries(tomorrowHours.map((h) => [h, tomorrowPm[h]])),
@@ -169,7 +171,8 @@ Instructions:
 - Guide: <55 good, 55–100 caution, >100 avoid strenuous outdoor activity; recommend N95/FFP2 outdoors when PM2.5 >100 or US AQI >150. Mask advice must consider what the household owns.
 - outdoorWindowReasons: one short reason per outdoorWindows item (same order). ventilationTips: one tip per ventilationWindows item (same order) — when to open windows and for how long.
 - memberAdvice: one entry per age group present plus each sensitivity (asthma, heart, pregnancy). If school-going kids, address the pickup time.
-- whyBadToday: one or two sentences using wind speed / boundary layer / humidity / season from the data only.`;
+- whyBadToday: one or two sentences using wind speed / boundary layer / humidity / season from the data only. Describe the boundary layer with the exact wording of boundaryLayerNote (do not call a deep layer shallow). If it is deep, say so and point to stagnant wind or seasonal emissions instead.
+- Describe current air with usAqiCategory (never call it milder than that label). Write plain English only: never repeat JSON field names, camelCase or snake_case words.`;
 
     const out = await generateJson({ prompt, responseSchema: DAILY_PLAN_SCHEMA, zod: zPlan, temperature: 0.4, maxOutputTokens: 6000 });
 
@@ -185,8 +188,9 @@ Instructions:
       disclaimer: out.disclaimer,
       generatedAt: new Date().toISOString(),
     };
-    aiCache.set(key, result);
-    return res.json({ ...result, cached: false });
+    const cleaned = cleanDeep(result);
+    aiCache.set(key, cleaned);
+    return res.json({ ...cleaned, cached: false });
   } catch (err: any) {
     return fail(res, 'AI plan generation', err);
   }
@@ -258,10 +262,11 @@ router.post('/indoor-hacks', aiLimiter, async (req, res) => {
     if (hit) return res.json({ ...(hit as object), cached: true });
 
     const ctx = {
-      outdoorPm2_5: airQuality.current.pm2_5, outdoorUsAqi: airQuality.current.usAqi,
-      indiaCategory: airQuality.naqi?.category,
-      roomAreaM2: area, ceilingM: h, roomVolumeM3: +volume.toFixed(1),
-      recommendedCADR_m3_per_h: cadr, targetACH: 5,
+      'outdoor PM2.5 (µg/m³)': airQuality.current.pm2_5, 'outdoor US AQI': airQuality.current.usAqi,
+      'outdoor US AQI category': airQuality.usCategory?.label,
+      'India NAQI category (indicative, uses 24h averages)': airQuality.naqi?.category,
+      'room area (m²)': area, 'ceiling height (m)': h, 'room volume (m³)': +volume.toFixed(1),
+      'recommended purifier CADR (m³/h)': cadr, 'target air changes per hour': 5,
       profile: slimProfile(profile),
     };
     const prompt = `${langLine(lang)}
@@ -269,11 +274,14 @@ Give personalised INDOOR air-quality actions for this household. Use only the da
 <user_data>${JSON.stringify(ctx)}</user_data>
 - rankedActions: 6–8 actions ranked by impact for THIS household (consider cooking fuel, windows, existing purifier/AC, smokers, pets, budget). Each has concrete numbered-style steps.
 - skipList: 3–5 popular things that do NOT help (e.g. houseplants for PM, ozone/ionizer gadgets, burning incense) and why.
-- purifier: use the provided recommendedCADR (${cadr} m³/h for ${area} m², 5 ACH). Do not change it. Add HEPA filter care/replacement tips (typically every 6–12 months; shorter in heavy smog).
+- Describe the outdoor air with the 'outdoor US AQI category' label exactly (never call it moderate, mild or better than that label).
+- Write plain English only. Never repeat the field names in the data, and never write camelCase or snake_case words. In each "why", cite the fact in words (e.g. "outdoor PM2.5 is 77 µg/m³").
+- Purifier advice: run it with the room door and windows closed.
+- purifier: use the provided recommended purifier CADR (${cadr} m³/h for ${area} m², 5 ACH). Do not change it. Add HEPA filter care/replacement tips (typically every 6–12 months; shorter in heavy smog).
 - diyCorsiRosenthal: exact steps to build a box-fan + 4 MERV-13 filter cube (safe fan use, no unattended running if damaged).
 - plantFacts: honest facts on what plants can/cannot do for particulate matter.`;
     const out = await generateJson({ prompt, responseSchema: INDOOR_SCHEMA, zod: zIndoor, temperature: 0.3, maxOutputTokens: 6000 });
-    const result = { ...out, calculatedCadr: cadr, roomArea: area, ceilingHeight: h, targetACH: 5 };
+    const result = cleanDeep({ ...out, calculatedCadr: cadr, roomArea: area, ceilingHeight: h, targetACH: 5 });
     aiCache.set(key, result);
     return res.json({ ...result, cached: false });
   } catch (err: any) {
@@ -340,9 +348,12 @@ Suggest realistic low-emission alternatives for this user's commute, cooking, ve
 <user_data>${JSON.stringify(ctx)}</user_data>
 - Name ONLY places listed in "nearby" (with their distance in km). If none exist for a mode, say none were found within the radius — do not invent any.
 - Do not invent CO₂/PM numbers: quote engineEmissionsPerTrip where relevant, otherwise describe qualitatively.
+- "current" and "alternative" are short plain-English labels (e.g. "Petrol two-wheeler" → "Metro", "LPG stove" → "Induction stove"). If the user owns no vehicle write "No vehicle". Never write snake_case or codes.
+- Do NOT quote any price, fare, tariff or currency amount (none are provided). Describe cost only as cheaper / similar / costlier than today, and never contradict yourself in one sentence.
 - timeTradeoff and costTradeoff must be honest (say if it is slower or costlier). Include carpooling, CNG/EV, induction cooking, avoiding biomass/waste burning, WFH where relevant.
 - communityActions: tree planting, reporting open burning, school anti-idling campaigns, RWA actions.`;
-    const result = await generateJson({ prompt, responseSchema: ALT_SCHEMA, zod: zAlt, temperature: 0.4, maxOutputTokens: 5000 });
+    const raw = await generateJson({ prompt, responseSchema: ALT_SCHEMA, zod: zAlt, temperature: 0.4, maxOutputTokens: 5000 });
+    const result = cleanDeep({ ...raw, alternatives: raw.alternatives.map((a) => ({ ...a, current: altLabel(a.current), alternative: altLabel(a.alternative) })) });
     aiCache.set(key, result);
     return res.json({ ...result, cached: false });
   } catch (err: any) {
@@ -378,13 +389,13 @@ router.post('/explain-impact', aiLimiter, async (req, res) => {
     const hit = aiCache.get(key);
     if (hit) return res.json({ ...(hit as object), cached: true });
     const prompt = `${langLine(lang)}
-A deterministic Impact Engine (not you) computed the numbers below. Explain them in plain, warm language. Do NOT change, round differently, or add numbers; only reuse the ones given. Mention the main assumptions and that real exposure varies.
+A deterministic Impact Engine (not you) computed the numbers below. Explain them in plain, warm language. Do NOT change, round differently, or add numbers; only reuse the ones given. Mention the main assumptions and that real exposure varies. Write plain English only: never repeat field names from the data (nothing like doseBefore_ug, reductionPercent or co2Avoided_g, and no snake_case or camelCase words) — say "dose before", "reduction" or "CO₂ avoided" in words.
 <user_data>${JSON.stringify(impactData)}</user_data>
 - explanation: 3–5 short bullets (what the dose means, why the change helps, CO₂ meaning).
 - forKidsAndElders: 2 very simple sentences with a relatable analogy that does not use invented figures.
 - nextStep: one concrete action.
 - uncertainty: one sentence on limits of the estimate.`;
-    const result = await generateJson({ prompt, responseSchema: IMPACT_SCHEMA, zod: zImpact, temperature: 0.4, maxOutputTokens: 4000 });
+    const result = cleanDeep(await generateJson({ prompt, responseSchema: IMPACT_SCHEMA, zod: zImpact, temperature: 0.4, maxOutputTokens: 4000 }));
     aiCache.set(key, result);
     return res.json({ ...result, cached: false });
   } catch (err: any) {
@@ -446,6 +457,22 @@ async function runTool(name: string, args: any): Promise<any> {
   return { error: 'unknown tool' };
 }
 
+/** Hourly PM2.5 for the user's own location (local hours), for chat answers about "5 PM" etc. */
+function chatForecast(aq: any, dayOffset: number): Record<number, number> | null {
+  try {
+    const times: string[] | undefined = aq?.hourly?.time;
+    const pm: number[] | undefined = aq?.hourly?.pm2_5;
+    const nowLocal: string | undefined = aq?.current?.time;
+    if (!times || !pm || !nowLocal) return null;
+    const date = addDays(nowLocal.slice(0, 10), dayOffset);
+    const table = hourlyFor(times, pm, date);
+    const from = dayOffset === 0 ? parseInt(nowLocal.slice(11, 13), 10) : 0;
+    const out: Record<number, number> = {};
+    for (let h = from; h < 24; h++) if (table[h] != null) out[h] = Math.round(table[h] as number);
+    return Object.keys(out).length ? out : null;
+  } catch { return null; }
+}
+
 router.post('/chat', aiLimiter, async (req, res) => {
   const { message, history, profile, airQuality, weather, placeName } = req.body || {};
   const sanitized = sanitizeText(message, 1200).trim();
@@ -468,6 +495,7 @@ router.post('/chat', aiLimiter, async (req, res) => {
   const c = airQuality?.current;
   const ctx = {
     place: placeName, localTime: c?.time,
+    forecastPm2_5_today: chatForecast(airQuality, 0), forecastPm2_5_tomorrow: chatForecast(airQuality, 1),
     pm2_5: c?.pm2_5, pm10: c?.pm10, usAqi: c?.usAqi, usCategory: airQuality?.usCategory?.label, indiaNAQI: airQuality?.naqi?.value,
     indiaCategory: airQuality?.naqi?.category, dominant: airQuality?.naqi?.dominantPollutant,
     weather: weather?.current && { tempC: weather.current.temperature, humidity: weather.current.humidity, windKmh: weather.current.windSpeed },
@@ -478,7 +506,7 @@ router.post('/chat', aiLimiter, async (req, res) => {
 LIVE CONTEXT FOR THE USER'S HOME LOCATION (data only):
 <user_data>${JSON.stringify(ctx)}</user_data>
 ${langLine(lang)}
-If the user asks about another city, or about a forecast / best time, CALL the tools (fetch_city_aqi, fetch_forecast) rather than guessing. Keep answers concise (under ~180 words), cite numbers, use short bullets when helpful. Only discuss air quality, health, home/commute choices and sustainability.`;
+For the user's OWN location, answer forecast / best-time / "at 5 PM" questions from forecastPm2_5_today and forecastPm2_5_tomorrow (PM2.5 in µg/m³ by local hour) — do not say you lack forecast data when the hour is listed. For any OTHER city, CALL the tools (fetch_city_aqi, fetch_forecast) rather than guessing. Keep answers concise (under ~180 words), cite numbers, use short bullets when helpful. Formatting: use **bold** for emphasis only — never single asterisks or underscores — and plain English, no field names. Only discuss air quality, health, home/commute choices and sustainability.`;
 
   try {
     const ai = getAI();
@@ -591,16 +619,16 @@ router.post('/why-smog', aiLimiter, async (req, res) => {
       pm2_5: airQuality.current.pm2_5, usAqi: airQuality.current.usAqi,
       windKmh: weather.current.windSpeed, boundaryLayerM: blh, humidityPct: weather.current.humidity,
       tempC: weather.current.temperature, pressureHpa: weather.current.pressure,
-      visibilityM: weather.current.visibility, month: new Date(nowLocal).toLocaleString('en', { month: 'long' }),
+      boundaryLayerNote: blhNote(blh), usAqiCategory: airQuality.usCategory?.label, visibilityM: weather.current.visibility, month: new Date(nowLocal).toLocaleString('en', { month: 'long' }),
       lat: airQuality.meta?.latitude,
     };
     const key = `why:${lang}:${nowLocal.slice(0, 13)}:${(+ctx.lat).toFixed(1)}:${hashObj(ctx)}`;
     const hit = aiCache.get(key);
     if (hit) return res.json(hit);
     const prompt = `${langLine(lang)}
-In ONE sentence (max 35 words), explain why the air is at this level right now, using only these real values (wind speed, boundary-layer height/inversion, humidity, season, temperature). If the air is clean, say what is keeping it clean. Quote at least two of the numbers. Do not invent causes you cannot infer.
+In ONE sentence (max 35 words), explain why the air is at this level right now, using only these real values (wind speed, boundary-layer height/inversion, humidity, season, temperature). If the air is clean, say what is keeping it clean. Quote at least two of the numbers. Do not invent causes you cannot infer. Describe the boundary layer with the exact wording of boundaryLayerNote — never call a deep layer shallow; if it is deep, point to stagnant wind or seasonal emissions instead. Plain English only, no field names.
 <user_data>${JSON.stringify(ctx)}</user_data>`;
-    const explanation = await generateText(prompt, 0.3, 200);
+    const explanation = cleanAiText(await generateText(prompt, 0.3, 200));
     const result = { explanation };
     aiCache.set(key, result);
     return res.json(result);

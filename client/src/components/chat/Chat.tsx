@@ -18,7 +18,8 @@ function Md({ text }: { text: string }) {
   const lines = text.split('\n');
   const out: React.ReactNode[] = [];
   let list: string[] = [];
-  const bold = (s: string) => s.split(/(\*\*[^*]+\*\*)/g).map((p, i) => p.startsWith('**') ? <strong key={i}>{p.slice(2, -2)}</strong> : p);
+  // single-asterisk emphasis (*x*) is not supported — show the plain text instead of stray asterisks
+  const bold = (raw: string) => raw.replace(/(^|[^*])\*(?!\s)([^*\n]+?)\*(?!\*)/g, '$1$2').split(/(\*\*[^*]+\*\*)/g).map((p, i) => p.startsWith('**') ? <strong key={i}>{p.slice(2, -2)}</strong> : p);
   const flush = () => { if (list.length) { out.push(<ul key={out.length}>{list.map((l, i) => <li key={i}>{bold(l)}</li>)}</ul>); list = []; } };
   lines.forEach((ln) => { const m = ln.match(/^\s*[-*•]\s+(.*)/); if (m) list.push(m[1]); else { flush(); if (ln.trim()) out.push(<p key={out.length}>{bold(ln)}</p>); } });
   flush();
