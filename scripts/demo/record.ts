@@ -28,11 +28,11 @@ const API = (process.env.DEMO_API || 'https://airally-api.onrender.com').replace
 const CITY = process.env.DEMO_CITY || 'Delhi';
 const QUESTION = process.env.DEMO_QUESTION || "How is Mumbai's air right now compared to Delhi?";
 const AI_TIMEOUT = 90_000;
-// Groq's free tier allows ~8k tokens/min; each AI scene uses 4-5k. Let the window refill between AI scenes (sped up by build.mjs).
+// Groq's free tier allows ~8k tokens/min; each AI scene uses 4-5k. Let the window refill between AI scenes (removed from the video by build.mjs).
 const COOLDOWN_MS = Number(process.env.DEMO_COOLDOWN_MS ?? 50_000);
 const AI_SCENES = new Set(['daily-plan', 'indoor-hacks', 'alternatives', 'impact', 'chat']);
 
-type Scene = { id: string; caption: string; start: number; end: number; fast: [number, number][] };
+type Scene = { id: string; caption: string; start: number; end: number; fast: [number, number][]; cut: [number, number][] };
 const scenes: Scene[] = [];
 const timings: Record<string, number> = {};
 let T0 = 0;
@@ -103,7 +103,7 @@ async function scroll(page: Page, total: number, step = 60, gap = 40) {
 const navTo = (page: Page, label: string) => firstVisible(page.getByText(label, { exact: true }));
 
 async function scene(page: Page, id: string, caption: string, body: () => Promise<void>) {
-  const s: Scene = { id, caption, start: clock(), end: 0, fast: [] };
+  const s: Scene = { id, caption, start: clock(), end: 0, fast: [], cut: [] };
   scenes.push(s);
   console.log(`▶ ${id}`);
   const fast = async (fn: () => Promise<unknown>) => { // time spent waiting for the network/AI: build.mjs speeds these up
@@ -111,7 +111,7 @@ async function scene(page: Page, id: string, caption: string, body: () => Promis
     try { await fn(); } finally { s.fast.push([a, clock()]); timings[`${id}:wait`] = (timings[`${id}:wait`] || 0) + (clock() - a); }
   };
   (page as any).__fast = fast;
-  if (AI_SCENES.has(id)) await fast(() => page.waitForTimeout(COOLDOWN_MS));
+  if (AI_SCENES.has(id)) { const a = clock(); await page.waitForTimeout(COOLDOWN_MS); s.cut.push([a, clock()]); } // rate-limit cooldown: removed from the video entirely
   await body();
   s.end = clock();
   await page.screenshot({ path: join(AUDIT, `${String(scenes.length).padStart(2, '0')}-${id}.png`) });

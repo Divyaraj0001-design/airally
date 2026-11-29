@@ -5,7 +5,7 @@
  *   node build.mjs [--raw <dir>] [--out <dir>]
  *
  * Input : out/raw/recording.webm + out/raw/scenes.json   (from record.ts)
- * Output: out/demo-16x9.mp4 (1920x1080) and out/demo-1x1.mp4 (1080x1080), H.264, < 90 s.
+ * Output: out/demo-16x9.mp4 (1920x1080) and out/demo-1x1.mp4 (1080x1080), H.264, 3:00-3:30.
  *
  * - dead time (waiting for the network / AI) is sped up, never cut out of the middle of an action
  * - burned-in captions, Plus Jakarta Sans + the site's lime/ink palette
@@ -25,7 +25,7 @@ const RAW = arg('raw', join(OUT, 'raw'));
 
 // palette + font from client/src/index.css and tailwind.config.js
 const C = { ink: '0x111315', base: '0xEBEDF0', lime: '0xA8D654', brand: '0x5C940D', orange: '0xF5A646', white: '0xFFFFFF', grey: '0x4B5058' };
-const FPS = 30, INTRO = 3, OUTRO = 5, MAX_TOTAL = 88, FAST = 8;
+const FPS = 30, INTRO = 3, OUTRO = 5, MAX_TOTAL = 205, HARD_MAX = 210, FAST = 4; // target 3:00-3:30
 
 // ---------- tooling ----------
 const run = (cmd, args) => {
@@ -99,9 +99,17 @@ const dur = probe(rawVideo);
 const offset = dur - scenesJson.tEnd; // video_time = recorder_time + offset (calibrated on the end of the recording)
 const segs = []; // {a,b,fast,scene}
 scenesJson.scenes.forEach((s, si) => {
-  const fast = s.fast.map(([a, b]) => [Math.max(a, s.start), Math.min(b, s.end)]).filter(([a, b]) => b - a >= 1.5).sort((x, y) => x[0] - y[0]);
+  const rng = [
+    ...(s.cut || []).map(([a, b]) => [Math.max(a, s.start), Math.min(b, s.end), 'cut']),
+    ...s.fast.map(([a, b]) => [Math.max(a, s.start), Math.min(b, s.end), 'fast']),
+  ].filter(([a, b, k]) => b - a >= (k === 'cut' ? 0.1 : 1.5)).sort((x, y) => x[0] - y[0]);
   let cur = s.start;
-  for (const [a, b] of fast) { if (a > cur) segs.push({ a: cur, b: a, fast: false, si }); segs.push({ a, b, fast: true, si }); cur = b; }
+  for (const [a, b, k] of rng) {
+    if (a < cur) continue; // overlapping range: already covered
+    if (a > cur) segs.push({ a: cur, b: a, fast: false, si });
+    if (k === 'fast') segs.push({ a, b, fast: true, si });
+    cur = b;
+  }
   if (s.end > cur) segs.push({ a: cur, b: s.end, fast: false, si });
 });
 const fastLen = (s) => Math.max(0.6, (s.b - s.a) / FAST);
@@ -113,7 +121,7 @@ if (normalTotal + fastTotal > budget) g = Math.min(1.7, normalTotal / Math.max(1
 for (const s of segs) s.out = s.fast ? fastLen(s) : (s.b - s.a) / g;
 const mainLen = segs.reduce((t, s) => t + s.out, 0);
 console.log(`raw ${dur.toFixed(1)}s → main ${mainLen.toFixed(1)}s (normal ${normalTotal.toFixed(1)}s, waiting ${fastTotal.toFixed(1)}s, speed-up ${g.toFixed(2)}x)`);
-if (mainLen + INTRO + OUTRO > 90) { console.error('✖ cut is still over 90 s — shorten the pauses in record.ts'); process.exit(1); }
+if (mainLen + INTRO + OUTRO > HARD_MAX) { console.error('✖ cut is over 3:30 — shorten the pauses in record.ts'); process.exit(1); }
 
 // scene windows on the output timeline
 const win = scenesJson.scenes.map(() => ({ s: Infinity, e: 0 }));
@@ -193,7 +201,7 @@ function assemble(layout) {
   ffmpeg('-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', dst);
   const d = probe(dst);
   console.log(`✔ ${dst}  ${W}x${H}  ${d.toFixed(1)}s  ${(statSync(dst).size / 1e6).toFixed(1)} MB`);
-  if (d >= 90) { console.error('✖ over 90 s'); process.exit(1); }
+  if (d > HARD_MAX) { console.error('✖ over 3:30'); process.exit(1); }
 }
 assemble('wide');
 assemble('square');

@@ -1,0 +1,30 @@
+{
+  "secondsWaitingForNetworkOrAI": {
+    "dashboard:wait": 2.2870306669999962,
+    "daily-plan:wait": 5.290387583000008,
+    "indoor-hacks:wait": 3.2887478749999985,
+    "alternatives:wait": 90.006574375
+  },
+  "scenes": [
+    {
+      "id": "onboarding",
+      "seconds": 16.7
+    },
+    {
+      "id": "dashboard",
+      "seconds": 11.5
+    },
+    {
+      "id": "daily-plan",
+      "seconds": 14.9
+    },
+    {
+      "id": "indoor-hacks",
+      "seconds": 9.9
+    },
+    {
+      "id": "alternatives",
+      "seconds": 91.2
+    }
+  ]
+}
