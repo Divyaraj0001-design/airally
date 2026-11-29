@@ -42,13 +42,12 @@ router.get('/', async (req, res) => {
     };
 
     let response;
-    try {
-      response = await axios.get(url, { params, timeout: 10000 });
-    } catch (e: any) {
-      if (e?.response?.status !== 429) throw e;
-      // Shared hosting IPs get rate-limited by Open-Meteo: wait briefly and retry once.
-      await new Promise((r) => setTimeout(r, 1500));
-      response = await axios.get(url, { params, timeout: 10000 });
+    for (let attempt = 0; ; attempt++) {
+      try { response = await axios.get(url, { params, timeout: 10000 }); break; } catch (e: any) {
+        // Shared hosting IPs get rate-limited by Open-Meteo: back off and retry.
+        if (e?.response?.status !== 429 || attempt >= 2) throw e;
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
     }
     const data = response.data;
 
@@ -92,7 +91,7 @@ router.get('/', async (req, res) => {
       cached: false,
     };
 
-    aqCache.set(cacheKey, result);
+    aqCache.set(cacheKey, result, 1200); // 20 min: forecasts move slowly, Open-Meteo rate-limits shared IPs
     staleWeather.set(cacheKey, result);
     return res.json(result);
   } catch (err: any) {

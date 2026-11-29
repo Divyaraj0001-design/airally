@@ -36,7 +36,7 @@ export async function withFallback<T>(fn: (model: string) => Promise<T>): Promis
       }
     }
     const wait = waits.length ? Math.min(...waits) : null;
-    if (pass === 0 && wait != null && wait <= 20) await sleep(wait * 1000 + 300); else break;
+    if (pass === 0 && wait != null && wait <= 30) await sleep(wait * 1000 + 300); else break;
   }
   throw last;
 }
@@ -84,7 +84,15 @@ export function hashObj(o: unknown): string {
 }
 
 /** Generate JSON (Groq JSON mode), describe the schema in the prompt, validate with zod, retry once on failure. */
-export async function generateJson<T>(opts: {
+// Groq's free tier has a tight tokens-per-minute budget: run JSON generations one at a time instead of in parallel bursts.
+let jsonQueue: Promise<unknown> = Promise.resolve();
+export function generateJson<T>(opts: Parameters<typeof generateJsonNow<T>>[0]): Promise<T> {
+  const run = jsonQueue.then(() => generateJsonNow<T>(opts), () => generateJsonNow<T>(opts));
+  jsonQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function generateJsonNow<T>(opts: {
   prompt: string;
   responseSchema: any;
   zod: z.ZodType<T>;
@@ -104,7 +112,7 @@ export async function generateJson<T>(opts: {
         ],
         response_format: { type: 'json_object' },
         temperature: opts.temperature ?? 0.4,
-        max_completion_tokens: Math.min(Math.max(opts.maxOutputTokens ?? 3000, 2500), 4500),
+        max_completion_tokens: Math.min(Math.max(opts.maxOutputTokens ?? 3000, 2500), 3600), // Groq counts this against the per-minute token budget
       }));
       const text = completion.choices?.[0]?.message?.content;
       if (!text) throw new Error('Empty response from Groq');

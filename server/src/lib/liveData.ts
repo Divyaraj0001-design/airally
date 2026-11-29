@@ -35,12 +35,17 @@ async function getStation(lat: number, lon: number): Promise<{ aqi: number; pm25
 }
 
 /** Fetch live air quality from Open-Meteo (cached 10 min per lat/lon rounded to 2dp). */
+/** Last good air-quality payload per location, served if Open-Meteo is rate-limiting us. */
+const staleAq = new Map<string, object>();
+
 export async function getAirQuality(latN: number, lonN: number): Promise<any> {
   const cacheKey = aqCacheKey(latN, lonN);
   const cached = aqCache.get(cacheKey);
   if (cached) return { ...(cached as object), cached: true };
 
-  const response = await axios.get('https://air-quality-api.open-meteo.com/v1/air-quality', {
+  let response;
+  try {
+  for (let attempt = 0; ; attempt++) { try { response = await axios.get('https://air-quality-api.open-meteo.com/v1/air-quality', {
     params: {
       latitude: latN.toFixed(4),
       longitude: lonN.toFixed(4),
@@ -51,8 +56,13 @@ export async function getAirQuality(latN: number, lonN: number): Promise<any> {
       timezone: 'auto',
     },
     timeout: 10000,
-  });
-  const data = response.data;
+  }); break; } catch (e: any) { if (e?.response?.status !== 429 || attempt >= 2) throw e; await new Promise((r) => setTimeout(r, 1500 * (attempt + 1))); } }
+  } catch (e: any) {
+    const stale = staleAq.get(cacheKey);
+    if (stale) return { ...(stale as object), cached: true, stale: true };
+    throw e;
+  }
+  const data = response!.data;
   const c = data.current;
   if (c?.pm2_5 == null || c?.us_aqi == null) {
     throw new Error('Open-Meteo has no air-quality coverage for this location');
@@ -105,7 +115,8 @@ export async function getAirQuality(latN: number, lonN: number): Promise<any> {
     },
     cached: false,
   };
-  aqCache.set(cacheKey, result);
+  aqCache.set(cacheKey, result, 1200); // 20 min
+  staleAq.set(cacheKey, result);
   return result;
 }
 
