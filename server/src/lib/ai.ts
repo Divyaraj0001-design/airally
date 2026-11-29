@@ -112,7 +112,7 @@ async function generateJsonNow<T>(opts: {
         ],
         response_format: { type: 'json_object' },
         temperature: opts.temperature ?? 0.4,
-        max_completion_tokens: Math.min(Math.max(opts.maxOutputTokens ?? 3000, 2500), 3600), // Groq counts this against the per-minute token budget
+        max_completion_tokens: Math.min(Math.max(opts.maxOutputTokens ?? 3000, 2500), 4500),
       }));
       const text = completion.choices?.[0]?.message?.content;
       if (!text) throw new Error('Empty response from Groq');
